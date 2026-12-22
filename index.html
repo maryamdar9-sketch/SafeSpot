@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>SafeSpot – C004</title>
+<meta name="theme-color" content="#111111">
+<style>
+  :root { --ink:#111; --paper:#fff; --muted:#bbb; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:#111; color:var(--paper); font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; overflow:hidden; overscroll-behavior:none; }
+  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; background:#222; }
+  #grid { position:fixed; inset:0; display:none; background:
+      repeating-linear-gradient(0deg, transparent 0 59px, #333 59px 60px),
+      repeating-linear-gradient(90deg, transparent 0 59px, #333 59px 60px), #1b1b1b; }
+  #layer { position:fixed; inset:0; pointer-events:none; }
+  .screen { position:fixed; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; }
+  .screen.on { display:flex; }
+  .card { background:var(--ink); color:var(--paper); border:3px solid var(--paper); border-radius:18px; padding:18px 20px; max-width:440px; width:100%; }
+  h1 { font-size:40px; margin:0 0 6px; letter-spacing:.5px; }
+  h2 { font-size:24px; margin:0 0 8px; }
+  p { font-size:18px; line-height:1.4; margin:6px 0; }
+  .small { font-size:14px; color:var(--muted); }
+  button { font:inherit; font-size:20px; font-weight:700; border-radius:999px; padding:14px 26px; border:3px solid var(--paper); background:var(--paper); color:var(--ink); margin:8px 4px 0; cursor:pointer; }
+  button.ghost { background:var(--ink); color:var(--paper); }
+  button:focus-visible { outline:4px solid #fff; outline-offset:3px; }
+  #welcome { background:#111; }
+  .poster { border:3px solid #fff; border-radius:16px; padding:16px; margin:12px 0 4px; }
+  /* HUD */
+  #hud { position:fixed; left:12px; right:12px; top:calc(12px + env(safe-area-inset-top)); display:none; background:var(--ink); border-radius:16px; padding:10px 14px; align-items:center; gap:10px; z-index:5; }
+  #hud.on { display:flex; }
+  #hudText { flex:1; min-width:0; }
+  #hudTitle { font-weight:800; font-size:16px; }
+  #hudMsg { font-size:15px; color:#ddd; }
+  .pips { display:flex; gap:6px; align-items:center; }
+  .pip { width:26px; height:10px; border-radius:6px; border:2px solid #fff; }
+  .pip.on { background:#fff; }
+  #resetBtn { font-size:13px; padding:6px 10px; margin:0; background:var(--ink); color:#fff; border-width:2px; pointer-events:auto; }
+  /* reticle */
+  #reticle { position:fixed; left:50%; top:50%; width:72px; height:72px; margin:-36px 0 0 -36px; border-radius:50%; border:4px solid #fff; box-shadow:0 0 0 3px #000 inset, 0 0 0 3px #000; display:none; }
+  #reticle::after { content:""; position:absolute; left:50%; top:50%; width:10px; height:10px; margin:-5px; border-radius:50%; background:#fff; box-shadow:0 0 0 2px #000; }
+  #reticle.on { display:block; }
+  #reticle.lock { border-style:dashed; animation:spin 1.2s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  /* turn hint */
+  #hint { position:fixed; bottom:calc(150px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); background:var(--ink); border:3px solid #fff; border-radius:999px; padding:8px 18px; font-weight:800; font-size:18px; display:none; white-space:nowrap; }
+  #hint.on { display:block; }
+  /* bottom panel */
+  #panel { position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); display:none; z-index:5; }
+  #panel.on { display:block; }
+  #panel .card { margin:0 auto; text-align:center; }
+  /* spots */
+  .spot { position:absolute; left:0; top:0; width:300px; margin-left:-150px; display:none; flex-direction:column; align-items:center; gap:8px; will-change:transform; }
+  .spot.show { display:flex; }
+  .label { background:var(--ink); color:#fff; border:3px solid #fff; border-radius:14px; padding:10px 14px; font-weight:800; font-size:19px; line-height:1.25; white-space:pre-line; text-align:center; box-shadow:0 0 0 2px #000; }
+  .spot.found .label::before { content:"\2713  "; }
+  .zone { width:280px; height:120px; }
+  /* drill */
+  #drill { background:rgba(0,0,0,.82); z-index:10; }
+  #drill.shake .card { animation:shake .12s linear infinite; }
+  @keyframes shake { 0%{transform:translate(0,0)} 25%{transform:translate(-4px,2px)} 50%{transform:translate(3px,-3px)} 75%{transform:translate(-2px,-2px)} 100%{transform:translate(0,0)} }
+  #drillBig { font-size:44px; font-weight:900; line-height:1.05; margin:8px 0; }
+  #drillTime { font-size:64px; font-weight:900; font-variant-numeric:tabular-nums; }
+  #drillHow { font-size:19px; }
+  label.toggle { display:flex; gap:10px; align-items:center; justify-content:center; font-size:17px; margin-top:10px; }
+  label.toggle input { width:22px; height:22px; }
+  /* outcome */
+  #outcome { background:#fff; color:#111; z-index:11; }
+  #outcome .card { background:#fff; color:#111; border-color:#111; }
+  #outcome button { background:#111; color:#fff; border-color:#111; }
+  #outcome button.ghost { background:#fff; color:#111; }
+  .check { width:110px; height:110px; border-radius:50%; background:#111; margin:0 auto 10px; display:flex; align-items:center; justify-content:center; }
+  .plan { text-align:left; margin:12px 0; padding:0; list-style:none; }
+  .plan li { display:flex; gap:12px; align-items:flex-start; font-size:18px; margin:10px 0; }
+  .plan .ic { flex:none; width:30px; height:30px; border-radius:50%; background:#111; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; }
+  #stats { font-size:13px; color:#666; margin-top:8px; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay aria-hidden="true"></video>
+<div id="grid" aria-hidden="true"></div>
+<div id="layer" aria-hidden="true"></div>
+<div id="reticle" aria-hidden="true"></div>
+<div id="hint" aria-live="polite"></div>
+<div id="live" class="sr" aria-live="assertive"></div>
+
+<div id="hud">
+  <div id="hudText"><div id="hudTitle">SafeSpot · <span id="roomName">C004</span></div><div id="hudMsg"></div></div>
+  <div class="pips" aria-label="Spots found"><div class="pip"></div><div class="pip"></div><div class="pip"></div></div>
+  <button id="resetBtn" type="button">Reset</button>
+</div>
+
+<!-- 1. Welcome -->
+<section id="welcome" class="screen on" aria-label="Welcome">
+  <div class="card">
+    <h1>SafeSpot</h1>
+    <div class="poster"><h2>Is room <span class="rn">C004</span> earthquake-ready?</h2>
+      <p>Find the 3 safety spots in this room, then practise one short drill. It takes about 2 minutes.</p></div>
+    <p class="small">The camera and motion sensors are used only on your phone. Nothing is recorded or saved.</p>
+    <button id="startBtn" type="button">Start</button>
+    <p class="small">Practise only when it is calm. In a real earthquake, do not use your phone: Drop, Cover, Hold On.</p>
+  </div>
+</section>
+
+<div id="panel"><div class="card" id="panelCard"></div></div>
+
+<!-- Drill -->
+<section id="drill" class="screen" aria-label="Drill">
+  <div class="card">
+    <h2>DRILL</h2>
+    <div id="drillBig">DROP! COVER!<br>HOLD ON!</div>
+    <div id="drillTime">20</div>
+    <p id="drillHow">Crouch low next to the wall. Cover your head and neck with your arms. Hold on until the timer ends.</p>
+    <label class="toggle"><input type="checkbox" id="cantCrouch"> I can’t crouch</label>
+    <button id="stopDrill" class="ghost" type="button">Stop</button>
+  </div>
+</section>
+
+<!-- Outcome -->
+<section id="outcome" class="screen" aria-label="Room ready">
+  <div class="card">
+    <div class="check"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><path d="M14 33 L27 46 L51 18" stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="small"><span class="rn">C004</span></div>
+    <h1>Room Ready</h1>
+    <ul class="plan">
+      <li><span class="ic">!</span><span>Stay away from the back window (glass).</span></li>
+      <li><span class="ic">▼</span><span>No table? Crouch by the side wall and cover your head and neck.</span></li>
+      <li><span class="ic">→</span><span>Only when the shaking stops: leave calmly by the door. Never use the lift.</span></li>
+    </ul>
+    <button id="replayBtn" type="button">Replay</button>
+    <button id="closeBtn" class="ghost" type="button">Close</button>
+    <div id="stats"></div>
+  </div>
+</section>
+
+<script>
+(() => {
+  // ---------- Room settings (change with ?room=C004&safe=-90&door=180&fov=60) ----------
+  const q = new URLSearchParams(location.search);
+  const num = (k, d) => (q.has(k) && !isNaN(+q.get(k))) ? +q.get(k) : d;
+  const CFG = {
+    room: (q.get("room") || "C004").replace(/[^\w\- ]/g, "").slice(0, 12),
+    safe: num("safe", -90),   // side wall: degrees from the back window (negative = left)
+    door: num("door", 180),   // door: degrees from the back window
+    fov: num("fov", 60),      // horizontal field of view of the camera view, in degrees
+    dwell: 700                // ms to hold the aim circle on a spot
+  };
+  document.querySelectorAll(".rn,#roomName").forEach(e => e.textContent = CFG.room);
+
+  const SPOTS = [
+    { id: "danger", yaw: 0,        pitch: 2,   text: "! Stay away from glass", found: false,
+      msg: "Danger zone found", art: "danger" },
+    { id: "safe",   yaw: CFG.safe, pitch: -12, text: "No table here?\nCrouch by this wall.\nCover head and neck.", found: false,
+      msg: "Safe zone found", art: "safe" },
+    { id: "exit",   yaw: CFG.door, pitch: -8,  text: "EXIT only after the shaking stops\nWalk calmly. No lift.", found: false,
+      msg: "Exit found", art: "exit" }
+  ];
+
+  const $ = s => document.querySelector(s);
+  const cam = $("#cam"), layer = $("#layer"), hud = $("#hud"), hudMsg = $("#hudMsg"), reticle = $("#reticle"),
+        hint = $("#hint"), panel = $("#panel"), panelCard = $("#panelCard"), live = $("#live");
+  const pips = [...document.querySelectorAll(".pip")];
+  const say = t => { live.textContent = ""; setTimeout(() => live.textContent = t, 30); };
+
+  // ---------- AR graphics (black and white, patterns not colour) ----------
+  const ART = {
+    danger: `<svg class="zone" viewBox="0 0 280 120"><defs><pattern id="x" width="14" height="14" patternUnits="userSpaceOnUse"><path d="M0 0L14 14M14 0L0 14" stroke="#fff" stroke-width="2.5"/></pattern></defs>
+      <polygon points="60,10 220,10 270,110 10,110" fill="url(#x)" stroke="#fff" stroke-width="6"/><polygon points="60,10 220,10 270,110 10,110" fill="none" stroke="#000" stroke-width="2"/></svg>`,
+    safe: `<svg class="zone" viewBox="0 0 280 120"><defs><pattern id="d" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V18" stroke="#fff" stroke-width="3"/></pattern></defs>
+      <polygon points="50,15 230,15 270,110 10,110" fill="url(#d)" stroke="#fff" stroke-width="6" stroke-dasharray="16 10"/>
+      <g transform="translate(110,30)" stroke="#000" stroke-width="3" fill="#fff"><rect x="10" y="20" width="60" height="44" rx="22"/><circle cx="14" cy="40" r="16" fill="#000"/><path d="M30 26 L2 22" stroke-width="10" stroke="#000"/><path d="M30 26 L2 22" stroke-width="5" stroke="#fff"/><path d="M20 68 H70" stroke-width="10"/></g></svg>`,
+    exit: `<svg class="zone" viewBox="0 0 280 120"><polygon points="20,45 170,45 170,15 265,60 170,105 170,75 20,75" fill="#fff" stroke="#000" stroke-width="5"/></svg>`
+  };
+  SPOTS.forEach(s => {
+    const el = document.createElement("div");
+    el.className = "spot"; el.dataset.id = s.id;
+    const lab = document.createElement("div"); lab.className = "label"; lab.textContent = s.text;
+    el.appendChild(lab); el.insertAdjacentHTML("beforeend", ART[s.art]);
+    layer.appendChild(el); s.el = el;
+  });
+
+  // ---------- orientation ----------
+  let heading = null, pitch = 0, calib = null, gotSensor = false, demo = false;
+  const rad = Math.PI / 180, deg = 180 / Math.PI;
+  const wrap = a => ((a + 540) % 360) - 180;
+  function onOrient(e) {
+    if (e.alpha == null || e.beta == null || e.gamma == null) return;
+    gotSensor = true;
+    const a = e.alpha * rad, b = e.beta * rad, g = e.gamma * rad;
+    const cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(b), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
+    // direction of the back camera in world space: R = Rz(alpha) Rx(beta) Ry(gamma) applied to (0,0,-1)
+    const vx = -cA * sG - sA * sB * cG, vy = -sA * sG + cA * sB * cG, vz = -cB * cG;
+    const h = Math.atan2(vx, vy) * deg, p = Math.asin(Math.max(-1, Math.min(1, vz))) * deg;
+    heading = heading == null ? h : heading + wrap(h - heading) * 0.35;   // smooth, wrap-safe
+    pitch = pitch + (p - pitch) * 0.35;
+  }
+
+  // demo mode (laptop or no sensor): drag to look around
+  let drag = null;
+  function enableDemo() {
+    if (demo) return; demo = true; heading = heading ?? 0;
+    window.addEventListener("pointerdown", e => { if (e.target.closest("button,input,label")) return; drag = { x: e.clientX, y: e.clientY }; });
+    window.addEventListener("pointermove", e => { if (!drag) return;
+      heading = wrap(heading - (e.clientX - drag.x) * 0.25); pitch = Math.max(-60, Math.min(60, pitch + (e.clientY - drag.y) * 0.2));
+      drag = { x: e.clientX, y: e.clientY }; });
+    window.addEventListener("pointerup", () => drag = null);
+    window.addEventListener("keydown", e => {
+      if (e.key === "ArrowLeft") heading = wrap(heading - 10);
+      if (e.key === "ArrowRight") heading = wrap(heading + 10);
+      if (e.key === "ArrowUp") pitch = Math.min(60, pitch + 5);
+      if (e.key === "ArrowDown") pitch = Math.max(-60, pitch - 5);
+    });
+  }
+
+  // ---------- camera ----------
+  let stream = null;
+  async function startCamera() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      cam.srcObject = stream; await cam.play().catch(() => {});
+      return true;
+    } catch (err) { $("#grid").style.display = "block"; return false; }
+  }
+  function stopCamera() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+
+  // ---------- sound + vibration ----------
+  let ac = null;
+  function audio() { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } return ac; }
+  function beep(f = 880, ms = 140) { const c = audio(); if (!c) return; const o = c.createOscillator(), g = c.createGain();
+    o.frequency.value = f; g.gain.value = 0.15; o.connect(g); g.connect(c.destination); o.start();
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + ms / 1000); o.stop(c.currentTime + ms / 1000 + 0.02); }
+  const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+  let rumbleNode = null;
+  function rumble(on) {
+    const c = audio(); if (!c) return;
+    if (on && !rumbleNode) {
+      const len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+      let last = 0; for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+      const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+      const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 160;
+      const g = c.createGain(); g.gain.value = 0.9; src.connect(lp); lp.connect(g); g.connect(c.destination); src.start();
+      rumbleNode = { src, g };
+    } else if (!on && rumbleNode) { rumbleNode.src.stop(); rumbleNode = null; }
+  }
+
+  // ---------- flow ----------
+  let state = "welcome", t0 = 0, times = {};
+  const show = (id, on) => $(id).classList.toggle("on", on);
+  function setPanel(html) { panelCard.innerHTML = html; panel.classList.add("on"); }
+  function hidePanel() { panel.classList.remove("on"); }
+
+  $("#startBtn").addEventListener("click", async () => {
+    audio(); // unlock audio on tap
+    try {
+      if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+        await DeviceOrientationEvent.requestPermission().catch(() => "denied");
+      }
+    } catch (e) {}
+    window.addEventListener("deviceorientation", onOrient, true);
+    show("#welcome", false);
+    await startCamera();
+    setTimeout(() => { if (!gotSensor) enableDemo(); }, 1200);
+    t0 = performance.now();
+    goSetup();
+  });
+
+  function goSetup() {
+    state = "setup";
+    hud.classList.add("on"); reticle.classList.add("on");
+    hudMsg.textContent = "Step 1 · Set up";
+    setPanel(`<h2>Stand in the doorway</h2><p>Face the <b>back window</b> and put the circle on it.</p>
+      <button id="setBtn" type="button">Set direction</button>`);
+    $("#setBtn").addEventListener("click", () => {
+      if (heading == null) { enableDemo(); }
+      calib = heading ?? 0; beep(660); buzz(60); times.setup = performance.now();
+      goExplore();
+    });
+    say("Stand in the doorway. Face the back window and tap Set direction.");
+  }
+
+  function goExplore() {
+    state = "explore";
+    hudMsg.textContent = "Look around slowly to find 3 safety spots";
+    setPanel(`<p><b>Look around the room.</b> Hold the circle on a spot to find it.</p>${demo ? '<p class="small">Demo mode: drag or use the arrow keys to look around.</p>' : ""}`);
+    say("Look around slowly to find 3 safety spots.");
+  }
+
+  $("#resetBtn").addEventListener("click", () => { if (state === "explore" || state === "setup") { calib = null; goSetup(); } });
+
+  function found(s) {
+    s.found = true; s.el.classList.add("found"); times[s.id] = performance.now();
+    const n = SPOTS.filter(x => x.found).length;
+    pips.forEach((p, i) => p.classList.toggle("on", i < n));
+    hudMsg.textContent = `${s.msg} · ${n}/3`;
+    beep(s.id === "danger" ? 520 : 880); buzz(s.id === "danger" ? [80, 60, 80] : 80);
+    say(`${s.msg}. ${s.text.replace(/\n/g, " ")}. ${n} of 3.`);
+    if (n === 3) setTimeout(allFound, 900);
+  }
+
+  function allFound() {
+    state = "ready";
+    hudMsg.textContent = "All 3 spots found · 3/3";
+    setPanel(`<h2>All 3 spots found</h2><p>Now <b>walk to the safe wall</b>. When you are there, start the drill.</p>
+      <button id="drillBtn" type="button">Start drill</button>`);
+    $("#drillBtn").addEventListener("click", startDrill);
+    say("All 3 spots found. Walk to the safe wall, then start the drill.");
+  }
+
+  // ---------- drill ----------
+  let drillTimer = null;
+  const howNormal = "Crouch low next to the wall. Cover your head and neck with your arms. Hold on until the timer ends.";
+  const howSeated = "Stay seated. If you use a wheelchair, lock the wheels. Bend forward and cover your head and neck with your arms.";
+  $("#cantCrouch").addEventListener("change", e => { $("#drillHow").textContent = e.target.checked ? howSeated : howNormal; });
+  function startDrill() {
+    state = "drill"; hidePanel(); reticle.classList.remove("on"); hint.classList.remove("on");
+    show("#drill", true); $("#drill").classList.add("shake");
+    let left = 20; $("#drillTime").textContent = left; times.drill = performance.now();
+    rumble(true); buzz([400, 150, 400, 150, 400]);
+    say("Drill. Drop, cover, hold on. 20 seconds.");
+    setTimeout(() => { $("#drill").classList.remove("shake"); rumble(false); }, 4000);
+    drillTimer = setInterval(() => {
+      left--; $("#drillTime").textContent = left;
+      if (left <= 0) { endDrill(true); }
+    }, 1000);
+  }
+  function endDrill(done) {
+    clearInterval(drillTimer); rumble(false); $("#drill").classList.remove("shake");
+    if (!done) { show("#drill", false); allFound(); reticle.classList.add("on"); return; }
+    $("#drillBig").textContent = "Well done."; $("#drillHow").textContent = "You can stand up.";
+    beep(990, 300); buzz(120); times.done = performance.now();
+    setTimeout(goOutcome, 1600);
+  }
+  $("#stopDrill").addEventListener("click", () => endDrill(false));
+
+  function goOutcome() {
+    state = "outcome"; show("#drill", false); hud.classList.remove("on"); hidePanel(); stopCamera();
+    show("#outcome", true);
+    const sec = (a, b) => a && b ? Math.round((b - a) / 1000) + " s" : "–";
+    const lastSpot = Math.max(...SPOTS.map(s => times[s.id] || 0));
+    $("#stats").textContent = `Test data · set-up ${sec(t0, times.setup)} · 3 spots ${sec(times.setup, lastSpot)} · total ${sec(t0, times.done)}${demo ? " · demo mode" : ""}`;
+    say(`Room ${CFG.room} ready.`);
+  }
+  $("#replayBtn").addEventListener("click", () => location.reload());
+  $("#closeBtn").addEventListener("click", () => {
+    $("#outcome .card").innerHTML = '<h2>Thank you</h2><p>You can close this tab now.</p>';
+  });
+
+  // ---------- render loop ----------
+  let dwellSpot = null, dwellStart = 0;
+  function frame() {
+    requestAnimationFrame(frame);
+    if (state !== "explore" && state !== "ready") { SPOTS.forEach(s => s.el.classList.remove("show")); return; }
+    if (heading == null || calib == null) return;
+    const W = innerWidth, H = innerHeight, hf = CFG.fov, vf = hf * H / W;
+    const look = wrap(heading - calib);
+    let aimed = null, nearest = null;
+    for (const s of SPOTS) {
+      const dx = wrap(s.yaw - look), dy = s.pitch - pitch;
+      if (Math.abs(dx) < hf * 0.75) {
+        const x = W / 2 + (dx / (hf / 2)) * (W / 2), y = H / 2 - (dy / (vf / 2)) * (H / 2);
+        s.el.classList.add("show");
+        const h = s.el.offsetHeight || 200;   // put the zone on the target point, the label above it
+        s.el.style.transform = `translate(${x}px, ${y - h + 60}px)`;
+      } else s.el.classList.remove("show");
+      if (!s.found && Math.abs(dx) < 12 && Math.abs(dy) < 28) aimed = s;
+      if (!s.found && (!nearest || Math.abs(dx) < Math.abs(nearest.dx))) nearest = { s, dx };
+    }
+    if (state === "explore") {
+      if (aimed) {
+        reticle.classList.add("lock");
+        if (dwellSpot !== aimed) { dwellSpot = aimed; dwellStart = performance.now(); }
+        else if (performance.now() - dwellStart > CFG.dwell) { found(aimed); dwellSpot = null; }
+      } else { reticle.classList.remove("lock"); dwellSpot = null; }
+      if (nearest && Math.abs(nearest.dx) > hf / 2) {
+        hint.textContent = Math.abs(nearest.dx) > 150 ? "↻ Turn around" : nearest.dx < 0 ? "← Turn left" : "Turn right →";
+        hint.classList.add("on");
+      } else hint.classList.remove("on");
+    } else { reticle.classList.remove("lock"); hint.classList.remove("on"); }
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
