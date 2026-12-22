@@ -86,7 +86,7 @@
 <div id="live" class="sr" aria-live="assertive"></div>
 
 <div id="hud">
-  <div id="hudText"><div id="hudTitle">SafeSpot · <span id="roomName">Any room</span></div><div id="hudMsg"></div></div>
+  <div id="hudText"><div id="hudTitle">SafeSpot · <span id="roomName">Any room</span></div><div id="hudMsg"></div><div id="sensor" style="font-size:12px;color:#aaa"></div></div>
   <div class="pips" aria-label="Spots found"><div class="pip"></div><div class="pip"></div><div class="pip"></div></div>
   <button id="resetBtn" type="button">Reset</button>
 </div>
@@ -191,36 +191,67 @@
   const total = () => PRESET ? SPOTS.length : 3;
 
   // ---------- orientation ----------
-  let heading = null, pitch = 0, calib = null, gotSensor = false, demo = false;
+  // Sources, best first: absolute orientation, relative orientation, then the gyroscope (rotation rate) as a backup.
+  let heading = null, pitch = 0, calib = null, demo = false, source = "none", lastAbs = 0, lastOri = 0, lastMotion = 0;
   const rad = Math.PI / 180, deg = 180 / Math.PI;
   const wrap = a => ((a + 540) % 360) - 180;
-  function onOrient(e) {
-    if (e.alpha == null || e.beta == null || e.gamma == null) return;
-    gotSensor = true;
+  function useHP(h, p) {
+    if (demo) { demo = false; setDemoNote(); }
+    heading = heading == null ? h : wrap(heading + wrap(h - heading) * 0.35);
+    pitch = pitch + (p - pitch) * 0.35;
+  }
+  function fromEuler(e) {
     const a = e.alpha * rad, b = e.beta * rad, g = e.gamma * rad;
     const cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(b), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
     // direction of the back camera in world space: R = Rz(alpha) Rx(beta) Ry(gamma) applied to (0,0,-1)
     const vx = -cA * sG - sA * sB * cG, vy = -sA * sG + cA * sB * cG, vz = -cB * cG;
-    const h = Math.atan2(vx, vy) * deg, p = Math.asin(Math.max(-1, Math.min(1, vz))) * deg;
-    heading = heading == null ? h : heading + wrap(h - heading) * 0.35;
-    pitch = pitch + (p - pitch) * 0.35;
+    return [Math.atan2(vx, vy) * deg, Math.asin(Math.max(-1, Math.min(1, vz))) * deg];
   }
-  let drag = null;
+  function onAbs(e) {
+    if (e.alpha == null || e.beta == null || e.gamma == null) return;
+    lastAbs = performance.now(); source = "compass"; useHP(...fromEuler(e)); setStatus();
+  }
+  function onOri(e) {
+    if (e.alpha == null || e.beta == null || e.gamma == null) return;
+    if (performance.now() - lastAbs < 600) return;        // absolute data is flowing: use that one only
+    lastOri = performance.now(); source = "motion"; useHP(...fromEuler(e)); setStatus();
+  }
+  let lastT = 0;
+  function onMotion(e) {
+    const now = performance.now(), dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now;
+    const r = e.rotationRate; if (!r || r.gamma == null || r.beta == null) return;
+    if (now - lastAbs < 600 || now - lastOri < 600) return; // orientation data is flowing: no backup needed
+    lastMotion = now; source = "gyro";
+    if (demo) { demo = false; setDemoNote(); }
+    if (heading == null) heading = 0;
+    // phone held upright: turning the body = rotation about the phone's vertical (y) axis
+    heading = wrap(heading - r.gamma * dt);
+    pitch = Math.max(-70, Math.min(70, pitch + r.beta * dt));
+    setStatus();
+  }
+  function setStatus() {
+    const el = $("#sensor"); if (!el) return;
+    el.textContent = demo ? "● no motion: drag" : source === "none" ? "● waiting for motion" : "● motion on (" + source + ")";
+  }
+  function setDemoNote() { document.querySelectorAll(".demoNote").forEach(n => n.style.display = demo ? "block" : "none"); setStatus(); }
+  let drag = null, demoBound = false;
   function enableDemo() {
-    if (demo) return; demo = true; heading = heading ?? 0;
-    window.addEventListener("pointerdown", e => { if (e.target.closest("button,input,label")) return; drag = { x: e.clientX, y: e.clientY }; });
-    window.addEventListener("pointermove", e => { if (!drag) return;
+    demo = true; heading = heading ?? 0; setDemoNote();
+    if (demoBound) return; demoBound = true;
+    window.addEventListener("pointerdown", e => { if (!demo || e.target.closest("button,input,label")) return; drag = { x: e.clientX, y: e.clientY }; });
+    window.addEventListener("pointermove", e => { if (!demo || !drag) return;
       heading = wrap(heading - (e.clientX - drag.x) * 0.25); pitch = Math.max(-60, Math.min(60, pitch + (e.clientY - drag.y) * 0.2));
       drag = { x: e.clientX, y: e.clientY }; });
     window.addEventListener("pointerup", () => drag = null);
     window.addEventListener("keydown", e => {
-      if (e.target.closest && e.target.closest("input")) return;
+      if (!demo || (e.target.closest && e.target.closest("input"))) return;
       if (e.key === "ArrowLeft") heading = wrap(heading - 10);
       if (e.key === "ArrowRight") heading = wrap(heading + 10);
       if (e.key === "ArrowUp") pitch = Math.min(60, pitch + 5);
       if (e.key === "ArrowDown") pitch = Math.max(-60, pitch - 5);
     });
   }
+  const sensorsLive = () => performance.now() - Math.max(lastAbs, lastOri, lastMotion) < 1500;
   const look = () => wrap((heading ?? 0) - (calib ?? 0));
 
   // ---------- camera ----------
@@ -262,15 +293,17 @@
 
   $("#startBtn").addEventListener("click", async () => {
     audio();
-    try {
-      if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
-        await DeviceOrientationEvent.requestPermission().catch(() => "denied");
-      }
-    } catch (e) {}
-    window.addEventListener("deviceorientation", onOrient, true);
+    const asks = [];
+    try { if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === "function") asks.push(DeviceOrientationEvent.requestPermission().catch(() => "denied")); } catch (e) {}
+    try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === "function") asks.push(DeviceMotionEvent.requestPermission().catch(() => "denied")); } catch (e) {}
+    await Promise.all(asks);
+    if ("ondeviceorientationabsolute" in window) window.addEventListener("deviceorientationabsolute", onAbs, true);
+    window.addEventListener("deviceorientation", onOri, true);
+    window.addEventListener("devicemotion", onMotion, true);
     show("#welcome", false);
     await startCamera();
-    setTimeout(() => { if (!gotSensor) enableDemo(); }, 1200);
+    setStatus();
+    setTimeout(() => { if (!sensorsLive()) enableDemo(); }, 2500);
     t0 = performance.now();
     goSetup();
   });
@@ -282,7 +315,7 @@
     setPanel(`<h2>Stand in the doorway</h2><p>Face <b>into the room</b>, holding your device upright.</p>
       <button id="setBtn" type="button">I'm ready</button>`);
     $("#setBtn").addEventListener("click", () => {
-      if (heading == null) enableDemo();
+      if (heading == null) { enableDemo(); }
       calib = heading ?? 0; beep(660); buzz(60); times.setup = performance.now();
       PRESET ? goExplore() : goMark(0);
     });
@@ -302,7 +335,7 @@
     state = "mark"; const st = STEPS[i];
     hudMsg.textContent = st.title;
     const b = st.btns.map((x, j) => `<button type="button" data-j="${j}" class="${j ? "ghost" : ""}">${x[0]}</button>`).join("");
-    setPanel(`<h2>${st.title}</h2><p>${st.tip}</p>${b}${demo ? '<p class="small">Demo mode: drag or use the arrow keys to look around.</p>' : ""}`);
+    setPanel(`<h2>${st.title}</h2><p>${st.tip}</p>${b}<p class="small demoNote" style="display:${demo ? "block" : "none"}">Motion sensors not found: drag or use the arrow keys to look around.</p>`);
     panelCard.querySelectorAll("button[data-j]").forEach(btn => btn.addEventListener("click", () => {
       const kind = st.btns[+btn.dataset.j][1];
       if (kind) {
@@ -321,7 +354,7 @@
   function goExplore() {
     state = "explore";
     hudMsg.textContent = `Look around slowly to find ${total()} safety spots`;
-    setPanel(`<p><b>Look around the room.</b> Hold the circle on a spot to find it.</p>${demo ? '<p class="small">Demo mode: drag or use the arrow keys to look around.</p>' : ""}`);
+    setPanel(`<p><b>Look around the room.</b> Hold the circle on a spot to find it.</p><p class="small demoNote" style="display:${demo ? "block" : "none"}">Motion sensors not found: drag or use the arrow keys to look around.</p>`);
     say(`Look around slowly to find ${total()} safety spots.`);
   }
   $("#resetBtn").addEventListener("click", () => {
