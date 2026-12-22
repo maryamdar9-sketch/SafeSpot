@@ -339,7 +339,7 @@
     panelCard.querySelectorAll("button[data-j]").forEach(btn => btn.addEventListener("click", () => {
       const kind = st.btns[+btn.dataset.j][1];
       if (kind) {
-        const s = addSpot(kind, look(), Math.max(-35, Math.min(25, pitch)), true);
+        const s = addSpot(kind, look(), Math.max(-75, Math.min(75, pitch)), true);
         times[kind] = performance.now(); beep(kind === "danger" ? 520 : 880); buzz(80);
         say(`${s.msg} marked. ${s.text.replace(/\n/g, " ")}`);
       } else { times.none = performance.now(); }
