@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>SafeSpot – Is this room earthquake-ready?</title>
+<title>SafeSpot V2 – Is this room earthquake-ready?</title>
 <meta name="theme-color" content="#111111">
 <style>
   :root { --ink:#111; --paper:#fff; --muted:#bbb; }
@@ -126,7 +126,7 @@
     <ul class="plan" id="plan"></ul>
     <div id="qrBox" style="display:none">
       <p><b>Make a QR code for this room</b><br><span class="small" style="color:#555">Students who scan it get these spots already marked.</span></p>
-      <input id="roomInput" maxlength="12" placeholder="Room name, e.g. C004" style="font:inherit;font-size:18px;padding:10px 12px;border:3px solid #111;border-radius:12px;width:100%">
+      <input id="roomInput" maxlength="12" placeholder="Room number, e.g. C004 (not a person's name)" style="font:inherit;font-size:18px;padding:10px 12px;border:3px solid #111;border-radius:12px;width:100%">
       <button id="qrMake" type="button">Create QR code</button>
       <div id="qrOut"></div>
     </div>
@@ -153,7 +153,8 @@
     "Check this room for earthquake safety: mark the danger, your safe spot and the exit, then practise one short drill. About 2 minutes.";
 
   const KIND = {
-    danger:    { text: "! Stay away from glass", msg: "Danger zone", art: "danger", ic: "!", plan: "Stay away from the window and glass." },
+    danger:    { text: "! Glass: stay away", msg: "Danger zone", art: "danger", ic: "!", plan: "Stay away from the window and glass: it can break." },
+    dangerFall:{ text: "! Could fall: stay away", msg: "Danger zone", art: "danger", ic: "!", plan: "Stay away from things that could fall: shelves, lights, pictures." },
     safeTable: { text: "Drop under this table.\nCover your head.\nHold on to a leg.", msg: "Safe spot", art: "safe", ic: "▼", plan: "Drop under the strong table, cover your head and hold on to a leg." },
     safeWall:  { text: "No table here?\nCrouch by this wall.\nCover head and neck.", msg: "Safe spot", art: "safe", ic: "▼", plan: "No table? Crouch by the inner wall and cover your head and neck." },
     exit:      { text: "EXIT only after the shaking stops\nWalk calmly. No lift.", msg: "Exit", art: "exit", ic: "→", plan: "Only when the shaking stops: leave calmly by the door. Never use the lift." }
@@ -184,7 +185,7 @@
     s.el = el; SPOTS.push(s); return s;
   }
   if (PRESET) {
-    if (num("w") !== null) addSpot("danger", num("w"), 2, false);
+    if (num("w") !== null) addSpot(num("wt") === 1 ? "dangerFall" : "danger", num("w"), 2, false);
     addSpot(num("t") === 1 ? "safeTable" : "safeWall", num("s"), -12, false);
     addSpot("exit", num("e"), -8, false);
   }
@@ -324,8 +325,9 @@
 
   // ---- any room: the student marks the spots ----
   const STEPS = [
-    { title: "1 · Find the danger", tip: "Look for windows, glass or shelves that could fall. Put the circle on the most dangerous one.",
-      btns: [["Mark it", "danger"], ["None here", null]] },
+    { title: "1 · Find the danger", tip: "What could break or fall on you? Put the circle on the most dangerous thing, then say what it is.",
+      help: "<b>Dangers to look for:</b><br>▢ Windows, glass doors, mirrors<br>▯ Tall shelves and cupboards<br>✳ Hanging lights and fans<br>▭ Pictures, TVs, heavy things on the wall",
+      btns: [["Glass / window", "danger"], ["Could fall", "dangerFall"], ["None here", null]] },
     { title: "2 · Find your safe spot", tip: "Best: a strong table you can get under. No table? An inner wall with nothing above it, away from glass.",
       btns: [["It's a table", "safeTable"], ["It's a wall", "safeWall"]] },
     { title: "3 · Find the exit", tip: "Put the circle on the door you would use after the shaking stops.",
@@ -335,12 +337,13 @@
     state = "mark"; const st = STEPS[i];
     hudMsg.textContent = st.title;
     const b = st.btns.map((x, j) => `<button type="button" data-j="${j}" class="${j ? "ghost" : ""}">${x[0]}</button>`).join("");
-    setPanel(`<h2>${st.title}</h2><p>${st.tip}</p>${b}<p class="small demoNote" style="display:${demo ? "block" : "none"}">Motion sensors not found: drag or use the arrow keys to look around.</p>`);
+    const help = st.help ? `<details style="text-align:left;margin:6px 0 2px"><summary style="font-weight:800;cursor:pointer">What counts as a danger?</summary><p style="font-size:16px">${st.help}</p></details>` : "";
+    setPanel(`<h2>${st.title}</h2><p>${st.tip}</p>${help}${b}<p class="small demoNote" style="display:${demo ? "block" : "none"}">Motion sensors not found: drag or use the arrow keys to look around.</p>`);
     panelCard.querySelectorAll("button[data-j]").forEach(btn => btn.addEventListener("click", () => {
       const kind = st.btns[+btn.dataset.j][1];
       if (kind) {
         const s = addSpot(kind, look(), Math.max(-75, Math.min(75, pitch)), true);
-        times[kind] = performance.now(); beep(kind === "danger" ? 520 : 880); buzz(80);
+        times[kind] = performance.now(); beep(kind.startsWith("danger") ? 520 : 880); buzz(80);
         say(`${s.msg} marked. ${s.text.replace(/\n/g, " ")}`);
       } else { times.none = performance.now(); }
       updatePips();
@@ -365,7 +368,7 @@
     s.found = true; s.el.classList.add("found"); times[s.kind] = performance.now();
     const n = updatePips();
     hudMsg.textContent = `${s.msg} found · ${n}/${total()}`;
-    beep(s.kind === "danger" ? 520 : 880); buzz(s.kind === "danger" ? [80, 60, 80] : 80);
+    beep(s.kind.startsWith("danger") ? 520 : 880); buzz(s.kind.startsWith("danger") ? [80, 60, 80] : 80);
     say(`${s.msg} found. ${s.text.replace(/\n/g, " ")}. ${n} of ${total()}.`);
     if (n === total()) setTimeout(allFound, 900);
   }
@@ -381,31 +384,60 @@
     say(`All spots ready. Walk to ${where}, then start the drill.`);
   }
 
-  // ---------- drill ----------
-  let drillTimer = null;
-  const howNormal = () => safeSpot() && safeSpot().kind === "safeTable"
-    ? "Get under the table. Cover your head and neck with one arm and hold on to a table leg until the timer ends."
-    : "Crouch low next to the wall. Cover your head and neck with your arms. Hold on until the timer ends.";
-  const howSeated = "Stay seated. If you use a wheelchair, lock the wheels. Bend forward and cover your head and neck with your arms.";
-  $("#cantCrouch").addEventListener("change", e => { $("#drillHow").textContent = e.target.checked ? howSeated : howNormal(); });
+  // ---------- drill (V2: step by step, phone down first, spoken prompts) ----------
+  let drillTimer = null, drillLeft = 20;
+  const isTable = () => safeSpot() && safeSpot().kind === "safeTable";
+  const STEPS_NORMAL = () => [
+    { at: 20, n: "1", big: "DROP", how: "Drop onto your hands and knees" + (isTable() ? " and get under the table." : " next to the wall.") },
+    { at: 16, n: "2", big: "COVER", how: "Cover your head and neck with your arms." },
+    { at: 12, n: "3", big: "HOLD ON", how: isTable() ? "Hold on to a table leg. Stay down until the timer ends." : "Stay low. Hold on until the timer ends." }
+  ];
+  const STEPS_SEATED = () => [
+    { at: 20, n: "1", big: "STAY SEATED", how: "Stay in your seat. If you use a wheelchair, lock the wheels." },
+    { at: 16, n: "2", big: "COVER", how: "Bend forward and cover your head and neck with your arms." },
+    { at: 12, n: "3", big: "HOLD ON", how: "Hold this position until the timer ends." }
+  ];
+  function speak(t) { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.rate = 0.95; u.lang = "en-GB"; speechSynthesis.speak(u); } catch (e) {} }
+  function drillIntro() {
+    $("#drillBig").innerHTML = "Get ready";
+    $("#drillTime").textContent = "";
+    $("#drillHow").innerHTML = "You are at your safe spot.<br><b>Put your phone on the floor, screen up</b>, so both arms are free.<br>The phone will read out each step.";
+    $("#stopDrill").textContent = "Start the 20-second drill"; $("#stopDrill").className = "";
+    $("#stopDrill").onclick = runDrill;
+  }
+  function stepsNow() { return $("#cantCrouch").checked ? STEPS_SEATED() : STEPS_NORMAL(); }
+  let lastStep = null;
+  function showStep() {
+    const st = stepsNow().filter(x => drillLeft <= x.at).pop();
+    $("#drillTime").textContent = drillLeft;
+    if (st !== lastStep && (!lastStep || st.n !== lastStep.n)) {
+      lastStep = st;
+      $("#drillBig").innerHTML = `<span style="font-size:22px;display:block">Step ${st.n} of 3</span>${st.big}`;
+      $("#drillHow").textContent = st.how;
+      speak(`${st.big}. ${st.how}`); buzz(200); beep(st.n === "1" ? 440 : 660, 180);
+    }
+  }
+  $("#cantCrouch").addEventListener("change", () => { lastStep = null; if (drillTimer) showStep(); });
   function startDrill() {
     state = "drill"; hidePanel(); reticle.classList.remove("on"); hint.classList.remove("on");
-    $("#drillHow").textContent = $("#cantCrouch").checked ? howSeated : howNormal();
-    show("#drill", true); $("#drill").classList.add("shake");
-    let left = 20; $("#drillTime").textContent = left; times.drill = performance.now();
-    rumble(true); buzz([400, 150, 400, 150, 400]);
-    say("Drill. Drop, cover, hold on. 20 seconds.");
+    show("#drill", true); drillIntro();
+  }
+  function runDrill() {
+    $("#stopDrill").textContent = "Stop"; $("#stopDrill").className = "ghost"; $("#stopDrill").onclick = () => endDrill(false);
+    drillLeft = 20; lastStep = null; times.drill = performance.now();
+    $("#drill").classList.add("shake"); rumble(true); buzz([400, 150, 400, 150, 400]);
+    showStep();
     setTimeout(() => { $("#drill").classList.remove("shake"); rumble(false); }, 4000);
-    drillTimer = setInterval(() => { left--; $("#drillTime").textContent = left; if (left <= 0) endDrill(true); }, 1000);
+    drillTimer = setInterval(() => { drillLeft--; if (drillLeft <= 0) endDrill(true); else showStep(); }, 1000);
   }
   function endDrill(done) {
-    clearInterval(drillTimer); rumble(false); $("#drill").classList.remove("shake");
-    if (!done) { show("#drill", false); allFound(); reticle.classList.add("on"); return; }
-    $("#drillBig").textContent = "Well done."; $("#drillHow").textContent = "You can stand up.";
-    beep(990, 300); buzz(120); times.done = performance.now();
-    setTimeout(goOutcome, 1600);
+    clearInterval(drillTimer); drillTimer = null; rumble(false); $("#drill").classList.remove("shake");
+    if (!done) { try { speechSynthesis.cancel(); } catch (e) {} show("#drill", false); allFound(); reticle.classList.add("on"); return; }
+    $("#drillTime").textContent = "0";
+    $("#drillBig").textContent = "Well done."; $("#drillHow").textContent = "You can stand up and pick up your phone.";
+    speak("Well done. You can stand up."); beep(990, 300); buzz(120); times.done = performance.now();
+    setTimeout(goOutcome, 2200);
   }
-  $("#stopDrill").addEventListener("click", () => endDrill(false));
 
   function goOutcome() {
     state = "outcome"; show("#drill", false); hud.classList.remove("on"); hidePanel(); stopCamera();
@@ -439,8 +471,8 @@
     const p = new URLSearchParams();
     if (name) p.set("room", name);
     const r = v => String(Math.round(v));
-    const d = SPOTS.find(s => s.kind === "danger"), sf = safeSpot(), ex = SPOTS.find(s => s.kind === "exit");
-    if (d) p.set("w", r(d.yaw));
+    const d = SPOTS.find(s => s.kind === "danger" || s.kind === "dangerFall"), sf = safeSpot(), ex = SPOTS.find(s => s.kind === "exit");
+    if (d) { p.set("w", r(d.yaw)); if (d.kind === "dangerFall") p.set("wt", "1"); }
     p.set("s", r(sf.yaw)); p.set("t", sf.kind === "safeTable" ? "1" : "0"); p.set("e", r(ex.yaw));
     const url = location.origin + location.pathname + "?" + p.toString();
     const out = $("#qrOut"); out.textContent = "Making QR code…";
@@ -470,7 +502,7 @@
     if (!["explore", "ready", "mark"].includes(state)) { SPOTS.forEach(s => s.el.classList.remove("show")); return; }
     if (heading == null || calib == null) return;
     const W = innerWidth, H = innerHeight, hf = FOV, vf = hf * H / W, lk = look();
-    let aimed = null, nearest = null;
+    let aimed = null, nearest = null, overFound = false;
     for (const s of SPOTS) {
       const dx = wrap(s.yaw - lk), dy = s.pitch - pitch;
       if (Math.abs(dx) < hf * 0.75) {
@@ -480,8 +512,10 @@
         s.el.style.transform = `translate(${x}px, ${y - h + 60}px)`;
       } else s.el.classList.remove("show");
       if (!s.found && Math.abs(dx) < 12 && Math.abs(dy) < 28) aimed = s;
+      if (s.found && Math.abs(dx) < 12 && Math.abs(dy) < 28) overFound = true;
       if (!s.found && (!nearest || Math.abs(dx) < Math.abs(nearest.dx))) nearest = { s, dx };
     }
+    reticle.style.opacity = overFound && !aimed ? "0.3" : "1";
     if (state === "explore") {
       if (aimed) {
         reticle.classList.add("lock");
